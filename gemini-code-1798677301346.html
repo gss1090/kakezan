@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>九九トレーニング（音声入力対応）</title>
+  <style>
+    :root {
+      --bg: #f6f8fc;
+      --card: #ffffff;
+      --primary: #2563eb;
+      --primary-soft: #dbeafe;
+      --ok: #16a34a;
+      --ng: #dc2626;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+    .app {
+      width: 100%;
+      max-width: 520px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+    }
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    select, button {
+      font: inherit;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      background: #fff;
+      color: var(--text);
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      font-weight: 700;
+    }
+    button.active {
+      background: #dcfce7;
+      border-color: var(--ok);
+      color: #14532d;
+      font-weight: 700;
+    }
+    .stats {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.92rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .stage {
+      position: relative;
+      background: var(--primary-soft);
+      border-radius: 16px;
+      padding: 28px 16px;
+      text-align: center;
+      margin-bottom: 14px;
+    }
+    .question {
+      font-size: clamp(2.4rem, 9vw, 3.6rem);
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+    .answer-box {
+      margin-top: 10px;
+      font-size: 1.6rem;
+      font-weight: 700;
+      min-height: 2.2rem;
+      color: var(--primary);
+    }
+    .hanamaru {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 5rem;
+      color: var(--ok);
+      font-weight: 900;
+      background: rgba(255, 255, 255, 0.72);
+      border-radius: 16px;
+      pointer-events: none;
+    }
+    .hanamaru.show { display: flex; }
+    .voice-bar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      font-size: 0.9rem;
+    }
+    .heard { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .feedback {
+      min-height: 1.5rem;
+      text-align: center;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .ok { color: var(--ok); }
+    .ng { color: var(--ng); }
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .keypad button {
+      padding: 14px 0;
+      font-size: 1.3rem;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top">
+      <label>
+        段：
+        <select id="danSelect">
+          <option value="0">ぜんぶ（2〜9の段）</option>
+          <option value="2">2の段</option>
+          <option value="3">3の段</option>
+          <option value="4">4の段</option>
+          <option value="5">5の段</option>
+          <option value="6">6の段</option>
+          <option value="7">7の段</option>
+          <option value="8">8の段</option>
+          <option value="9">9の段</option>
+        </select>
+      </label>
+      <button id="voiceToggle" type="button">🎤 おんせい：OFF</button>
+      <button id="resetBtn" type="button">リセット</button>
+    </div>
+
+    <div class="stats">
+      <span>せいかい：<strong id="scoreEl">0</strong> / <span id="totalEl">0</span></span>
+      <span>れんぞく：<strong id="streakEl">0</strong></span>
+    </div>
+
+    <div class="stage">
+      <div class="question" id="questionEl">2 × 3 = ?</div>
+      <div class="answer-box" id="answerEl"> </div>
+      <div class="hanamaru" id="hanamaruEl">💮</div>
+    </div>
+
+    <div class="voice-bar">
+      <span id="voiceStatus">マイク待機中（オフ）</span>
+      <span class="heard" id="heardEl">ききとり：—</span>
+    </div>
+
+    <div class="feedback" id="feedbackEl"></div>
+
+    <div class="keypad" id="keypad"></div>
+  </div>
+
+  <script>
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const state = {
+      a: 2, b: 3,
+      input: "",
+      score: 0,
+      total: 0,
+      streak: 0,
+      voiceOn: false,
+      advancing: false,
+      recognition: null,
+      audioCtx: null
+    };
+
+    const danSelect = document.getElementById("danSelect");
+    const voiceToggle = document.getElementById("voiceToggle");
+    const voiceStatus = document.getElementById("voiceStatus");
+    const heardEl = document.getElementById("heardEl");
+    const questionEl = document.getElementById("questionEl");
+    const answerEl = document.getElementById("answerEl");
+    const hanamaruEl = document.getElementById("hanamaruEl");
+    const feedbackEl = document.getElementById("feedbackEl");
+    const scoreEl = document.getElementById("scoreEl");
+    const totalEl = document.getElementById("totalEl");
+    const streakEl = document.getElementById("streakEl");
+
+    function playTone(ok) {
+      try {
+        if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const ctx = state.audioCtx;
+        const now = ctx.currentTime;
+        const notes = ok ? [523.25, 659.25, 783.99] : [220, 185];
+        notes.forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = ok ? "sine" : "triangle";
+          osc.frequency.setValueAtTime(freq, now + i * 0.09);
+          gain.gain.setValueAtTime(0.12, now + i * 0.09);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.18);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + i * 0.09);
+          osc.stop(now + i * 0.09 + 0.2);
+        });
+      } catch (_) {}
+    }
+
+    function nextQuestion() {
+      const dan = Number(danSelect.value);
+      state.a = dan === 0 ? Math.floor(Math.random() * 8) + 2 : dan;
+      state.b = Math.floor(Math.random() * 9) + 1;
+      state.input = "";
+      state.advancing = false;
+      questionEl.textContent = `${state.a} × ${state.b} = ?`;
+      answerEl.textContent = " ";
+      feedbackEl.textContent = "";
+      feedbackEl.className = "feedback";
+      hanamaruEl.classList.remove("show");
+    }
+
+    function updateStats() {
+      scoreEl.textContent = state.score;
+      totalEl.textContent = state.total;
+      streakEl.textContent = state.streak;
+    }
+
+    function onCorrect(sourceLabel) {
+      if (state.advancing) return;
+      state.advancing = true;
+      state.total += 1;
+      state.score += 1;
+      state.streak += 1;
+      updateStats();
+      answerEl.textContent = String(state.a * state.b);
+      feedbackEl.textContent = `せいかい！${sourceLabel ? `（${sourceLabel}）` : ""}`;
+      feedbackEl.className = "feedback ok";
+      hanamaruEl.classList.add("show");
+      playTone(true);
+      setTimeout(nextQuestion, 750);
+    }
+
+    function checkManual() {
+      if (state.advancing || state.input === "") return;
+      const expected = state.a * state.b;
+      const val = Number(state.input);
+      if (val === expected) {
+        onCorrect("て入力");
+      } else {
+        state.total += 1;
+        state.streak = 0;
+        updateStats();
+        feedbackEl.textContent = `おしい！もういちど（${state.a}×${state.b}）`;
+        feedbackEl.className = "feedback ng";
+        state.input = "";
+        answerEl.textContent = " ";
+        playTone(false);
+      }
+    }
+
+    // 日本語・九九読み方→数値変換
+    function parseJapaneseNumber(raw) {
+      if (!raw) return null;
+      let s = raw.trim()
+        .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+        .replace(/\s+/g, "");
+
+      if (/^\d+$/.test(s)) return Number(s);
+
+      const kanaMap = {
+        "れい": 0, "ゼロ": 0, "まる": 0,
+        "いち": 1, "いっ": 1, "ひと": 1,
+        "に": 2, "ふた": 2,
+        "さん": 3, "み": 3,
+        "よん": 4, "し": 4, "よ": 4,
+        "ご": 5, "いつ": 5,
+        "ろく": 6, "ろっ": 6, "む": 6,
+        "なな": 7, "しち": 7,
+        "はち": 8, "はっ": 8, "や": 8,
+        "きゅう": 9, "く": 9, "ここの": 9
+      };
+
+      // 漢数字（〜八十一程度まで対応）
+      const kanjiDigit = { "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9 };
+      if (/^[一二三四五六七八九]?十[一二三四五六七八九]?$/.test(s)) {
+        const parts = s.split("十");
+        const tens = parts[0] ? kanjiDigit[parts[0]] : 1;
+        const ones = parts[1] ? kanjiDigit[parts[1]] : 0;
+        return tens * 10 + ones;
+      }
+      if (kanjiDigit[s] !== undefined) return kanjiDigit[s];
+
+      // 「じゅう〜」系
+      const jyuuMatch = s.match(/^(?:(いち|いっ|ふた|に|さん|よん|し|ご|ろく|ろっ|なな|しち|はち|はっ|きゅう|く)?じゅう)(.*)$/);
+      if (jyuuMatch) {
+        const tens = jyuuMatch[1] ? (kanaMap[jyuuMatch[1]] ?? 1) : 1;
+        const rest = jyuuMatch[2] || "";
+        const ones = rest ? (kanaMap[rest] ?? null) : 0;
+        if (ones !== null) return tens * 10 + ones;
+      }
+
+      if (kanaMap[s] !== undefined) return kanaMap[s];
+      return null;
+    }
+
+    function setupRecognition() {
+      if (!SpeechRec) {
+        voiceToggle.disabled = true;
+        voiceStatus.textContent = "このブラウザは音声認識に非対応です";
+        return;
+      }
+      const rec = new SpeechRec();
+      rec.lang = "ja-JP";
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 3;
+
+      rec.onresult = (event) => {
+        if (state.advancing) return;
+        const expected = state.a * state.b;
+        const res = event.results[event.results.length - 1];
+        const transcript = res[0].transcript;
+        heardEl.textContent = `ききとり：${transcript}`;
+
+        for (let i = 0; i < res.length; i++) {
+          const parsed = parseJapaneseNumber(res[i].transcript);
+          if (parsed === expected) {
+            onCorrect(`おんせい: ${res[i].transcript}`);
+            return;
+          }
+        }
+      };
+
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed") {
+          state.voiceOn = false;
+          voiceToggle.classList.remove("active");
+          voiceToggle.textContent = "🎤 おんせい：OFF";
+          voiceStatus.textContent = "マイクの許可が必要です";
+        }
+      };
+
+      rec.onend = () => {
+        if (state.voiceOn) {
+          setTimeout(() => {
+            if (state.voiceOn) {
+              try { rec.start(); } catch (_) {}
+            }
+          }, 120);
+        } else {
+          voiceStatus.textContent = "マイク待機中（オフ）";
+        }
+      };
+
+      state.recognition = rec;
+    }
+
+    voiceToggle.addEventListener("click", () => {
+      if (!state.recognition) return;
+      state.voiceOn = !state.voiceOn;
+      if (state.voiceOn) {
+        voiceToggle.classList.add("active");
+        voiceToggle.textContent = "🎤 おんせい：ON";
+        voiceStatus.textContent = "きいています…（こたえをどうぞ）";
+        try { state.recognition.start(); } catch (_) {}
+      } else {
+        voiceToggle.classList.remove("active");
+        voiceToggle.textContent = "🎤 おんせい：OFF";
+        voiceStatus.textContent = "マイク待機中（オフ）";
+        try { state.recognition.stop(); } catch (_) {}
+      }
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      state.score = 0;
+      state.total = 0;
+      state.streak = 0;
+      updateStats();
+      nextQuestion();
+    });
+
+    danSelect.addEventListener("change", nextQuestion);
+
+    // テンキー生成
+    const keypad = document.getElementById("keypad");
+    ["7","8","9","4","5","6","1","2","3","C","0","OK"].forEach(k => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = k;
+      if (k === "OK") btn.className = "primary";
+      btn.addEventListener("click", () => {
+        if (state.advancing) return;
+        if (k === "C") {
+          state.input = "";
+          answerEl.textContent = " ";
+        } else if (k === "OK") {
+          checkManual();
+        } else if (state.input.length < 2) {
+          state.input += k;
+          answerEl.textContent = state.input;
+        }
+      });
+      keypad.appendChild(btn);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (state.advancing) return;
+      if (/^[0-9]$/.test(e.key) && state.input.length < 2) {
+        state.input += e.key;
+        answerEl.textContent = state.input;
+      } else if (e.key === "Backspace") {
+        state.input = state.input.slice(0, -1);
+        answerEl.textContent = state.input || " ";
+      } else if (e.key === "Enter") {
+        checkManual();
+      }
+    });
+
+    setupRecognition();
+    nextQuestion();
+  </script>
+</body>
+</html>
